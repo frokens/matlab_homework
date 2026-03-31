@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>飞行避障智能演示</title>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            background-color: #2c3e50; 
+            color: white; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            padding: 20px; 
+            margin: 0; 
+        }
+
+        .container { 
+            background: #34495e; 
+            padding: 20px; 
+            border-radius: 12px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5); 
+            text-align: center; 
+            position: relative; 
+            width: 640px;       
+            box-sizing: border-box; 
+        }
+        
+        canvas { 
+            background-color: #ecf0f1; 
+            border-radius: 4px; 
+            cursor: crosshair; 
+            margin-top: 10px; 
+            display: block; 
+            width: 100%;
+        }
+        
+        .controls-wrapper {
+            margin-top: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .row-1, .row-2 {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        button { 
+            padding: 8px 16px; 
+            border: none; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 14px; 
+            font-weight: bold; 
+            transition: 0.2s; 
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2); 
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        button:hover { transform: translateY(-2px); filter: brightness(1.1); }
+        button:active { transform: translateY(0); }
+        
+        .btn-orig { background-color: #e74c3c; color: white; }
+        .btn-opt { background-color: #27ae60; color: white; }
+        
+        .btn-continue { 
+            background-color: #f39c12; 
+            color: white; 
+            display: none; 
+            padding: 10px 40px; 
+            font-size: 16px;
+            animation: pulse 1.5s infinite; 
+        }
+        
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(243, 156, 18, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(243, 156, 18, 0); } 100% { box-shadow: 0 0 0 0 rgba(243, 156, 18, 0); } }
+
+        .status-panel { margin-top: 10px; font-size: 14px; color: #bdc3c7; height: 30px; line-height: 30px; }
+        .legend { display: flex; gap: 15px; justify-content: center; font-size: 12px; margin-bottom: 10px; color: #bdc3c7; }
+        .dot { width: 10px; height: 10px; display: inline-block; border-radius: 50%; margin-right: 5px; }
+
+        .slider-container { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 5px 15px; border-radius: 20px; font-size: 13px; }
+        input[type=range] { cursor: pointer; }
+
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(0,0,0,0.2);
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 13px;
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 34px;
+            height: 18px;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #95a5a6;
+            transition: .4s;
+            border-radius: 34px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 14px;
+            width: 14px;
+            left: 2px;
+            bottom: 2px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider { background-color: #3498db; }
+        input:checked + .slider:before { transform: translateX(16px); }
+
+        #infoOverlay {
+            position: absolute;
+            top: 60px;
+            right: 30px;
+            background: rgba(0, 0, 0, 0.85);
+            color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: left;
+            display: none;
+            pointer-events: none;
+            font-size: 13px;
+            border-left: 4px solid #f39c12;
+            max-width: 200px;
+            z-index: 90;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>✈️ 飞行避障 </h2>
+    
+    <div class="legend">
+        <span><span class="dot" style="background:#333"></span>飞机</span>
+        <span><span class="dot" style="background:rgba(52, 152, 219, 0.3); border:1px solid #3498db"></span>8km 安全区</span>
+        <span><span class="dot" style="background:rgba(231, 76, 60, 0.5); border:1px solid #c0392b"></span>碰撞/冲突</span>
+    </div>
+
+    <canvas id="flightCanvas" width="600" height="600"></canvas>
+    
+    <div id="infoOverlay"></div>
+
+    <div class="status-panel" id="statusText">请选择播放模式</div>
+
+    <div class="controls-wrapper">
+        <div class="row-1">
+            <div class="slider-container">
+                <span>速度:</span>
+                <input type="range" id="speedSlider" min="1" max="10" value="2" step="1">
+            </div>
+            
+            <div class="toggle-container">
+                <span>自动暂停</span>
+                <label class="switch">
+                    <input type="checkbox" id="autoPauseToggle" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+
+            <button class="btn-orig" onclick="startSim('original')">🚫 原始方案</button>
+            <button class="btn-opt" onclick="startSim('optimized')">✅ 优化方案</button>
+        </div>
+
+        <div class="row-2">
+            <button id="btnContinue" class="btn-continue" onclick="resumeSim()">▶ 继续播放</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('flightCanvas');
+    const ctx = canvas.getContext('2d');
+    const statusText = document.getElementById('statusText');
+    const btnContinue = document.getElementById('btnContinue');
+    const speedSlider = document.getElementById('speedSlider');
+    const infoOverlay = document.getElementById('infoOverlay');
+    const autoPauseToggle = document.getElementById('autoPauseToggle');
+
+    const AREA_SIZE = 160; 
+    const SCALE = canvas.width / AREA_SIZE; 
+    const V_KMH = 800; 
+    const V_KMS = V_KMH / 3600; 
+    const TIME_STEP = 0.5; 
+
+    const planesData = [
+        { id: 1, x: 150, y: 140, orig: 243.00, opt: 243.00 },
+        { id: 2, x: 85,  y: 85,  orig: 236.00, opt: 236.00 },
+        { id: 3, x: 150, y: 155, orig: 220.50, opt: 222.56 },
+        { id: 4, x: 145, y: 50,  orig: 159.00, opt: 158.50 },
+        { id: 5, x: 130, y: 150, orig: 230.00, opt: 230.00 },
+        { id: 6, x: 0,   y: 0,   orig: 52.00,  opt: 53.57, isNew: true }
+    ];
+
+    let animationId = null;
+    let currentMode = 'original';
+    let planes = [];
+    let isPaused = false;
+    let simSpeed = 2; 
+    let pauseReason = ""; 
+    let autoResumeTimer = null;
+    let currentSpeedFactor = 1.0; 
+    
+    // 核心修改：使用 Set 来记录“用户已经确认过并放行”的碰撞对
+    // 格式为字符串 "1-2" (代表 P1 和 P2 正在碰撞中，但已点击继续)
+    let ignoredPairs = new Set(); 
+
+    function toCanvasX(x) { return x * SCALE; }
+    function toCanvasY(y) { return canvas.height - (y * SCALE); }
+
+    speedSlider.addEventListener('input', (e) => {
+        simSpeed = parseInt(e.target.value);
+    });
+
+    function resetPlanes() {
+        planes = planesData.map(p => {
+            const angleDeg = currentMode === 'original' ? p.orig : p.opt;
+            const angleRad = angleDeg * Math.PI / 180;
+            return {
+                ...p,
+                curX: p.x,
+                curY: p.y,
+                vx: V_KMS * Math.cos(angleRad),
+                vy: V_KMS * Math.sin(angleRad),
+                active: true,
+                history: [{x: p.x, y: p.y}],
+                isInDanger: false
+            };
+        });
+        isPaused = false;
+        currentSpeedFactor = 1.0; 
+        ignoredPairs.clear(); // 重置时清空所有豁免记录
+        btnContinue.style.display = 'none';
+        infoOverlay.style.display = 'none';
+        clearTimeout(autoResumeTimer);
+    }
+
+    function drawGrid() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#dcdde1';
+        ctx.lineWidth = 1;
+        for(let i=0; i<=AREA_SIZE; i+=20) {
+            ctx.beginPath();
+            ctx.moveTo(toCanvasX(i), 0);
+            ctx.lineTo(toCanvasX(i), canvas.height);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(0, toCanvasY(i));
+            ctx.lineTo(canvas.width, toCanvasY(i));
+            ctx.stroke();
+        }
+        ctx.fillStyle = '#7f8c8d';
+        ctx.font = "12px Arial";
+        ctx.fillText("(0,0)", 5, canvas.height - 5);
+        ctx.fillText("(160,160)", canvas.width - 60, 15);
+    }
+
+    function triggerPause(reason, data) {
+        isPaused = true;
+        pauseReason = reason;
+        cancelAnimationFrame(animationId);
+        
+        const isAutoPauseOn = autoPauseToggle.checked;
+
+        if (isAutoPauseOn) {
+            btnContinue.style.display = 'block'; 
+        }
+
+        if (reason === 'exit') {
+            statusText.innerHTML = `<span style="color:#f39c12">⏸ P${data.plane.id} 离开区域。${!isAutoPauseOn ? "1秒后继续..." : ""}</span>`;
+            drawExitDistances(data.plane);
+        } else if (reason === 'collision') {
+            statusText.innerHTML = `<span style="color:#e74c3c">⏸ 发生碰撞危险！${!isAutoPauseOn ? "1秒后继续..." : ""}</span>`;
+        }
+
+        if (!isAutoPauseOn) {
+            autoResumeTimer = setTimeout(() => {
+                resumeSim();
+            }, 1000);
+        }
+    }
+
+    function resumeSim() {
+        isPaused = false;
+        btnContinue.style.display = 'none';
+        infoOverlay.style.display = 'none';
+        statusText.innerHTML = "▶ 继续播放...";
+        clearTimeout(autoResumeTimer);
+        
+        // 核心修改：当点击“继续”时，立即检查谁还在碰撞中，并加入豁免名单
+        if (pauseReason === 'collision') {
+             for (let i = 0; i < planes.length; i++) {
+                if (!planes[i].active) continue;
+                for (let j = i + 1; j < planes.length; j++) {
+                    if (!planes[j].active) continue;
+                    
+                    const dist = Math.sqrt(Math.pow(planes[i].curX - planes[j].curX, 2) + Math.pow(planes[i].curY - planes[j].curY, 2));
+                    
+                    if (dist < 8) {
+                        // 生成唯一键值，例如 "1-2"
+                        const pId1 = Math.min(planes[i].id, planes[j].id);
+                        const pId2 = Math.max(planes[i].id, planes[j].id);
+                        const pairKey = `${pId1}-${pId2}`;
+                        ignoredPairs.add(pairKey); // 只要它们距离还小于8，就不再暂停
+                    }
+                }
+            }
+        }
+        
+        update();
+    }
+
+    function drawExitDistances(exitPlane) {
+        let infoHtml = `<strong>P${exitPlane.id} 到达边界</strong><br><hr>`;
+        
+        planes.forEach(other => {
+            if (other.id !== exitPlane.id) {
+                if (!other.active && other !== exitPlane) return;
+
+                const dist = Math.sqrt(Math.pow(exitPlane.curX - other.curX, 2) + Math.pow(exitPlane.curY - other.curY, 2));
+                
+                if (dist > 60) return;
+
+                const isClose = dist < 8; 
+                
+                ctx.beginPath();
+                ctx.setLineDash([5, 5]);
+                ctx.strokeStyle = isClose ? '#e74c3c' : '#2c3e50';
+                ctx.lineWidth = isClose ? 2 : 1;
+                ctx.moveTo(toCanvasX(exitPlane.curX), toCanvasY(exitPlane.curY));
+                ctx.lineTo(toCanvasX(other.curX), toCanvasY(other.curY));
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                const midX = (toCanvasX(exitPlane.curX) + toCanvasX(other.curX)) / 2;
+                const midY = (toCanvasY(exitPlane.curY) + toCanvasY(other.curY)) / 2;
+                
+                ctx.fillStyle = isClose ? 'rgba(231, 76, 60, 0.9)' : 'rgba(255,255,255,0.8)';
+                ctx.fillRect(midX - 25, midY - 10, 50, 20);
+                
+                ctx.fillStyle = isClose ? '#fff' : '#000';
+                ctx.font = 'bold 12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(dist.toFixed(1) + 'km', midX, midY + 4);
+
+                const color = dist < 8 ? '#e74c3c' : '#2ecc71';
+                infoHtml += `<span style="color:${color}; font-weight:${dist < 8 ? 'bold' : 'normal'}">vs P${other.id}: ${dist.toFixed(2)} km</span><br>`;
+            }
+        });
+        
+        infoOverlay.innerHTML = infoHtml;
+        infoOverlay.style.display = 'block';
+    }
+
+    function update() {
+        if (isPaused) return;
+
+        let activeCount = 0;
+        let collisionDetected = false;
+        let pauseForCollision = false;
+        let pauseForExit = null;
+        
+        const isAutoPauseOn = autoPauseToggle.checked;
+        let shouldSlowDown = false;
+
+        // --- 速度平滑控制 ---
+        if (!isAutoPauseOn) {
+            planes.forEach(p => {
+                if (!p.active) return;
+                if (p.curX < 10 || p.curX > AREA_SIZE - 10 || p.curY < 10 || p.curY > AREA_SIZE - 10) {
+                    shouldSlowDown = true;
+                }
+            });
+            if (!shouldSlowDown) {
+                for (let i = 0; i < planes.length; i++) {
+                    if (!planes[i].active) continue;
+                    for (let j = i + 1; j < planes.length; j++) {
+                        if (!planes[j].active) continue;
+                        const dist = Math.sqrt(Math.pow(planes[i].curX - planes[j].curX, 2) + Math.pow(planes[i].curY - planes[j].curY, 2));
+                        if (dist < 12) { 
+                            shouldSlowDown = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        const targetFactor = shouldSlowDown ? 0.6 : 1.0; 
+        if (currentSpeedFactor > targetFactor) {
+            currentSpeedFactor -= 0.05;
+            if(currentSpeedFactor < targetFactor) currentSpeedFactor = targetFactor;
+        } else if (currentSpeedFactor < targetFactor) {
+            currentSpeedFactor += 0.05;
+            if(currentSpeedFactor > targetFactor) currentSpeedFactor = targetFactor;
+        }
+
+        // --- 步骤 1：移动 ---
+        planes.forEach(p => {
+            if (!p.active) return; 
+            p.curX += p.vx * TIME_STEP * simSpeed * currentSpeedFactor;
+            p.curY += p.vy * TIME_STEP * simSpeed * currentSpeedFactor;
+            p.history.push({x: p.curX, y: p.curY}); 
+            activeCount++;
+        });
+
+        // --- 步骤 2：全量碰撞检测 + 智能状态过滤 ---
+        for (let i = 0; i < planes.length; i++) {
+            const p1 = planes[i];
+            if (!p1.active) continue; 
+
+            for (let j = i + 1; j < planes.length; j++) {
+                const p2 = planes[j];
+                if (!p2.active) continue;
+
+                const dist = Math.sqrt(Math.pow(p1.curX - p2.curX, 2) + Math.pow(p1.curY - p2.curY, 2));
+                
+                // 唯一键值
+                const pId1 = Math.min(p1.id, p2.id);
+                const pId2 = Math.max(p1.id, p2.id);
+                const pairKey = `${pId1}-${pId2}`;
+
+                if (dist < 8) {
+                    // 标记危险状态用于绘图
+                    p1.isInDanger = true;
+                    p2.isInDanger = true;
+
+                    // 核心逻辑：如果这个组合 不在 豁免名单里，才暂停
+                    if (!ignoredPairs.has(pairKey)) {
+                        pauseForCollision = true;
+                        // 注意：此时不要把 key 加入 set，要等用户点击“继续”在 resumeSim 里加
+                    }
+                } else {
+                    // 核心逻辑：一旦距离拉开到安全范围，立即清除豁免记录
+                    // 这样如果它们下次再撞，系统会再次响应
+                    if (ignoredPairs.has(pairKey)) {
+                        ignoredPairs.delete(pairKey);
+                    }
+                }
+            }
+        }
+
+        // --- 步骤 3：边界处理 ---
+        planes.forEach(p => {
+            if (!p.active) return;
+            if (p.curX < 0 || p.curX > AREA_SIZE || p.curY < 0 || p.curY > AREA_SIZE) {
+                // 如果当前帧有碰撞，先不处理退出，优先展示碰撞
+                if (!pauseForCollision) {
+                    if (p.id === 6) {
+                        pauseForExit = p;
+                    }
+                    p.active = false; 
+                    activeCount--; 
+                }
+            }
+        });
+
+        drawGrid();
+
+        // 绘制轨迹
+        planes.forEach(p => {
+            if (p.history.length < 2) return;
+            ctx.beginPath();
+            ctx.strokeStyle = p.isNew ? '#3498db' : '#95a5a6';
+            ctx.lineWidth = 2;
+            ctx.moveTo(toCanvasX(p.history[0].x), toCanvasY(p.history[0].y));
+            for(let pt of p.history) {
+                ctx.lineTo(toCanvasX(pt.x), toCanvasY(pt.y));
+            }
+            ctx.stroke();
+        });
+
+        // 绘制飞机、红线
+        for (let i = 0; i < planes.length; i++) {
+            const p1 = planes[i];
+            if (!p1.active && p1 !== pauseForExit) continue; 
+
+            // 画碰撞红线 (无论是否暂停，只要危险就画)
+            for (let j = i + 1; j < planes.length; j++) {
+                const p2 = planes[j];
+                if (!p2.active && p2 !== pauseForExit) continue;
+                
+                if (p1.isInDanger && p2.isInDanger) {
+                     const dist = Math.sqrt(Math.pow(p1.curX - p2.curX, 2) + Math.pow(p1.curY - p2.curY, 2));
+                     if (dist < 8) {
+                        ctx.beginPath();
+                        ctx.strokeStyle = '#e74c3c';
+                        ctx.lineWidth = 3;
+                        ctx.moveTo(toCanvasX(p1.curX), toCanvasY(p1.curY));
+                        ctx.lineTo(toCanvasX(p2.curX), toCanvasY(p2.curY));
+                        ctx.stroke();
+                     }
+                }
+            }
+
+            // 画飞机本体
+            ctx.beginPath();
+            const radiusPx = 4 * SCALE;
+            ctx.arc(toCanvasX(p1.curX), toCanvasY(p1.curY), radiusPx, 0, Math.PI * 2);
+            
+            if (p1.isInDanger) {
+                ctx.fillStyle = 'rgba(231, 76, 60, 0.3)';
+                ctx.strokeStyle = '#e74c3c';
+            } else {
+                ctx.fillStyle = 'rgba(52, 152, 219, 0.1)';
+                ctx.strokeStyle = '#3498db';
+            }
+            
+            ctx.lineWidth = 1;
+            ctx.fill();
+            ctx.stroke();
+
+            // 实心点和文字
+            ctx.beginPath();
+            ctx.arc(toCanvasX(p1.curX), toCanvasY(p1.curY), 5, 0, Math.PI * 2);
+            ctx.fillStyle = p1.isNew ? '#2980b9' : '#2c3e50';
+            ctx.fill();
+            
+            ctx.fillStyle = '#000';
+            ctx.fillText((p1.isNew ? "New " : "") + "P"+p1.id, toCanvasX(p1.curX) + 8, toCanvasY(p1.curY) - 8);
+
+            // 状态重置
+            p1.isInDanger = false; 
+        }
+
+        if (pauseForCollision) {
+            triggerPause('collision', null);
+            return; 
+        }
+        
+        if (pauseForExit) {
+            triggerPause('exit', {plane: pauseForExit});
+            return; 
+        }
+
+        if (activeCount > 0) {
+            animationId = requestAnimationFrame(update);
+        } else {
+            statusText.innerHTML = "模拟结束 - 所有飞机已离开区域";
+        }
+    }
+
+    function startSim(mode) {
+        if (animationId) cancelAnimationFrame(animationId);
+        currentMode = mode;
+        resetPlanes();
+        statusText.innerHTML = (mode === 'original' ? "🚫 正在播放：原始方案" : "✅ 正在播放：优化方案");
+        update();
+    }
+
+    drawGrid();
+    resetPlanes();
+    // 初始绘制
+    planes.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(toCanvasX(p.curX), toCanvasY(p.curY), 5, 0, Math.PI * 2);
+        ctx.fillStyle = p.isNew ? '#2980b9' : '#2c3e50';
+        ctx.fill();
+        ctx.fillText((p.isNew ? "New " : "") + "P"+p.id, toCanvasX(p.curX) + 8, toCanvasY(p.curY) - 8);
+    });
+
+</script>
+
+</body>
+</html>
